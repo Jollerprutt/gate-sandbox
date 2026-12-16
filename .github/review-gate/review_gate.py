@@ -315,6 +315,9 @@ def cmd_fetch():
         time.sleep(30)
     raw, context = fetch(gh, number, cfg, os.environ.get("APP_SLUG", ""))
     context["ci_still_running"] = pending
+    # This run's own jobs are not the pull request's CI; the reviewer should not see itself as unfinished.
+    own = "/actions/runs/%s/" % os.environ.get("GITHUB_RUN_ID", "-")
+    raw["check_runs"] = [c for c in raw["check_runs"] if own not in (c.get("details_url") or "")]
     context["run_kind"] = os.environ.get("RUN_KIND", "event")
     context["request"] = None
     if os.environ.get("COMMENT_ID"):
