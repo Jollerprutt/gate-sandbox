@@ -17,7 +17,7 @@ def load(user):
     try:
         with open(path_for(user), encoding="utf-8") as f:
             return json.load(f)
-    except Exception:
+    except FileNotFoundError:
         return []
 
 
