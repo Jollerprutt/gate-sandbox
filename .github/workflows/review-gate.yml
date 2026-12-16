@@ -226,6 +226,6 @@ jobs:
           REVIEW_FILE: ${{ runner.temp }}/review.json
           SLACK_BOT_TOKEN: ${{ secrets.REVIEW_GATE_SLACK_BOT_TOKEN }}
           SLACK_CHANNEL: ${{ vars.REVIEW_GATE_SLACK_CHANNEL }}
-          GITHUB_SLACK_MAP: ${{ vars.REVIEW_GATE_GITHUB_SLACK_MAP }}
+          GITHUB_SLACK_MAP: ${{ secrets.REVIEW_GATE_GITHUB_SLACK_MAP }}
           NOTIFY_AUTHORS: ${{ vars.REVIEW_GATE_NOTIFY_AUTHORS }}
         run: python3 .github/review-gate/review_gate.py post

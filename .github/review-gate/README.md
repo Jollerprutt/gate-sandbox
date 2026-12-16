@@ -67,6 +67,7 @@ Environment `review-gate-post`, deployment branches limited to the default branc
 | `REVIEW_GATE_APP_PRIVATE_KEY` | the GitHub App's private key (`.pem`) |
 | `REVIEW_GATE_ARTIFACT_PRIVATE_KEY` | decrypts the reviewer's answer; `openssl genrsa 3072` |
 | `REVIEW_GATE_SLACK_BOT_TOKEN` | optional; without it nothing goes to Slack |
+| `REVIEW_GATE_GITHUB_SLACK_MAP` | optional; who is who, as `githubUserId=SlackMemberId, ...`. A secret, because it ties GitHub accounts to people |
 
 Repository variables:
 
@@ -76,7 +77,6 @@ Repository variables:
 | `REVIEW_GATE_APP_SLUG` | the app's name as in its address, `github.com/apps/<slug>` |
 | `REVIEW_GATE_ARTIFACT_PUBLIC_KEY` | the public half of the artifact key; `openssl rsa -pubout` |
 | `REVIEW_GATE_SLACK_CHANNEL` | optional; the channel's id |
-| `REVIEW_GATE_GITHUB_SLACK_MAP` | optional; `githubUserId=SlackMemberId, ...` |
 | `REVIEW_GATE_NOTIFY_AUTHORS` | optional; `true` sends an author one Slack message when their pull request waits on them |
 
 An Actions policy (Settings, Actions, Policies) that allows the events `pull_request_target` and `issue_comment`
