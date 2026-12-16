@@ -1,0 +1,231 @@
+# The review gate: an automatic first review of a pull request. .github/review-gate/README.md says how it works
+# and what it needs (two environments, three variables, an app).
+#
+# Three jobs. `gate` decides whether a review may start. `review` runs the reviewer, a model that reads the pull
+# request and can write nowhere: its GitHub token is read-only and it gets no other credential than the one that
+# pays for the model. `post` is a script with no model in it; it checks the reviewer's answer and posts it.
+#
+# Both events run this file from the default branch, also for a pull request from a fork, so a pull request
+# cannot change what runs here. Nothing from the pull request is ever executed: no build, no install, no script.
+name: review-gate
+
+on:
+  # Both events run this file from the default branch with access to secrets, which is why linters flag them.
+  # That is safe here only while no job checks out or runs anything from the pull request as code.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened, ready_for_review]
+  issue_comment: # zizmor: ignore[dangerous-triggers]
+    types: [created]
+
+permissions: {}
+
+jobs:
+  gate:
+    # A cheap first filter; review_gate.py decides. `contains` ignores case. The name here is the one in
+    # review-gate/config.json ("names").
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request &&
+       (startsWith(github.event.comment.body, '/review') || contains(github.event.comment.body, 'caroline')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      decision: ${{ steps.decide.outputs.decision }}
+      pr: ${{ steps.decide.outputs.pr }}
+      reason: ${{ steps.decide.outputs.reason }}
+      kind: ${{ steps.decide.outputs.kind }}
+      from_scratch: ${{ steps.decide.outputs.from_scratch }}
+      comment_id: ${{ steps.decide.outputs.comment_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/review-gate
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_SLUG: ${{ vars.REVIEW_GATE_APP_SLUG }}
+        run: python3 .github/review-gate/review_gate.py decide
+
+  review:
+    needs: gate
+    if: needs.gate.outputs.decision == 'run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: review-gate-model
+    concurrency:
+      group: review-gate-${{ needs.gate.outputs.pr }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: read
+    outputs:
+      nothing_changed: ${{ steps.fetch.outputs.nothing_changed }}
+    env:
+      PR_NUMBER: ${{ needs.gate.outputs.pr }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: own
+        name: the gate's own files, from the default branch
+        run: |
+          cp -r .github/review-gate "$RUNNER_TEMP/gate"
+          echo "private_repo=$(jq -r .private_repo .github/review-gate/config.json)" >> "$GITHUB_OUTPUT"
+      # The reviewer's instructions and settings are kept in a private repository, so that nobody can rehearse
+      # an attack on the reviewer against a copy of them. Read with a read-only deploy key.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.own.outputs.private_repo }}
+          ssh-key: ${{ secrets.REVIEW_GATE_CONFIG_KEY }}
+          path: .gate-private
+          persist-credentials: false
+      - name: the private files, out of the checkout
+        run: |
+          mkdir "$RUNNER_TEMP/private"
+          cp .gate-private/prompt.md .gate-private/reviewer.json "$RUNNER_TEMP/private/"
+          rm -rf .gate-private
+      - id: fetch
+        name: what GitHub knows about the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_SLUG: ${{ vars.REVIEW_GATE_APP_SLUG }}
+          RUN_KIND: ${{ needs.gate.outputs.kind }}
+          FROM_SCRATCH: ${{ needs.gate.outputs.from_scratch }}
+          COMMENT_ID: ${{ needs.gate.outputs.comment_id }}
+          PR_DATA_DIR: ${{ runner.temp }}/pr-data
+        run: python3 "$RUNNER_TEMP/gate/review_gate.py" fetch
+      - name: the pull request's commits, as files to read and never to run
+        if: steps.fetch.outputs.nothing_changed != 'true'
+        env:
+          HEAD: ${{ steps.fetch.outputs.head }}
+          BASE_REF: ${{ steps.fetch.outputs.base_ref }}
+        run: |
+          git fetch --no-tags origin "+refs/pull/$PR_NUMBER/head:pr-head"
+          test "$(git rev-parse pr-head)" = "$HEAD"
+          git tag pr-base "$(git merge-base "origin/$BASE_REF" pr-head)"
+          git checkout --detach pr-base
+          mkdir .pr-head
+          git archive pr-head | tar -x -C .pr-head
+          find .pr-head -type l -delete
+          find .pr-head -depth \( -name .claude -o -name .mcp.json \) -exec rm -rf {} +
+          mv "$RUNNER_TEMP/pr-data" .pr-data
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.fetch.outputs.nothing_changed != 'true'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Claude Code
+        if: steps.fetch.outputs.nothing_changed != 'true'
+        run: |
+          version="$(jq -r .claude_code_version "$RUNNER_TEMP/private/reviewer.json")"
+          npm install --global --ignore-scripts "@anthropic-ai/claude-code@$version"
+          node "$(npm root --global)/@anthropic-ai/claude-code/install.cjs"
+          claude --version
+      - name: the reviewer
+        if: steps.fetch.outputs.nothing_changed != 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          DISABLE_AUTOUPDATER: "1"
+        run: |
+          model="$(jq -r .model "$RUNNER_TEMP/private/reviewer.json")"
+          claude --print "$(cat "$RUNNER_TEMP/private/prompt.md")" \
+            --model "$model" \
+            --output-format json \
+            --json-schema "$(cat "$RUNNER_TEMP/gate/schema.json")" \
+            --tools "Read,Glob,Grep,Bash" \
+            --allowedTools "Read" "Glob" "Grep" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" \
+                           "Bash(git ls-tree:*)" "Bash(git blame:*)" "Bash(git merge-base:*)" \
+            --disallowedTools "Read(//proc/**)" "Read(//home/runner/.claude/**)" "Read(//home/runner/.claude.json)" \
+                              "Read(//home/runner/work/_temp/**)" \
+            --permission-mode dontAsk \
+            --setting-sources user \
+            --strict-mcp-config \
+            --no-session-persistence \
+            > "$RUNNER_TEMP/claude.json"
+      - name: the reviewer's answer
+        if: steps.fetch.outputs.nothing_changed != 'true'
+        env:
+          PR_HEAD: ${{ steps.fetch.outputs.head }}
+          PUBLIC_KEY: ${{ vars.REVIEW_GATE_ARTIFACT_PUBLIC_KEY }}
+        run: |
+          # Run logs and artifacts of a public repository are public, and the answer holds notes that are meant
+          # for the maintainers only, so it leaves this job encrypted for the post job.
+          cd "$RUNNER_TEMP"
+          python3 gate/review_gate.py extract claude.json review.json
+          mkdir out
+          printf '%s\n' "$PUBLIC_KEY" > public.pem
+          openssl rand -hex 32 > key
+          openssl enc -aes-256-cbc -pbkdf2 -pass file:key -in review.json -out out/review.enc
+          openssl pkeyutl -encrypt -pubin -inkey public.pem -pkeyopt rsa_padding_mode:oaep -in key -out out/key.enc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.fetch.outputs.nothing_changed != 'true'
+        with:
+          name: review
+          path: ${{ runner.temp }}/out
+          retention-days: 1
+          if-no-files-found: error
+
+  post:
+    needs: [gate, review]
+    if: >-
+      !cancelled() &&
+      (needs.gate.outputs.decision == 'hold' || needs.gate.outputs.decision == 'run')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: review-gate-post
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/review-gate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.review.result == 'success' && needs.review.outputs.nothing_changed != 'true'
+        with:
+          name: review
+          path: ${{ runner.temp }}/in
+      - name: the reviewer's answer
+        if: needs.review.result == 'success' && needs.review.outputs.nothing_changed != 'true'
+        env:
+          PRIVATE_KEY: ${{ secrets.REVIEW_GATE_ARTIFACT_PRIVATE_KEY }}
+        run: |
+          cd "$RUNNER_TEMP"
+          umask 077
+          printf '%s\n' "$PRIVATE_KEY" > private.pem
+          openssl pkeyutl -decrypt -inkey private.pem -pkeyopt rsa_padding_mode:oaep -in in/key.enc -out key
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass file:key -in in/review.enc -out review.json
+          rm -f private.pem key
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.REVIEW_GATE_APP_CLIENT_ID || vars.REVIEW_GATE_APP_ID }}
+          private-key: ${{ secrets.REVIEW_GATE_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+          permission-issues: write
+      - name: check and post
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PR_NUMBER: ${{ needs.gate.outputs.pr }}
+          DECISION: ${{ needs.gate.outputs.decision }}
+          REASON: ${{ needs.gate.outputs.reason }}
+          RUN_KIND: ${{ needs.gate.outputs.kind }}
+          FROM_SCRATCH: ${{ needs.gate.outputs.from_scratch }}
+          COMMENT_ID: ${{ needs.gate.outputs.comment_id }}
+          REVIEW_RESULT: ${{ needs.review.result }}
+          NOTHING_CHANGED: ${{ needs.review.outputs.nothing_changed }}
+          REVIEW_FILE: ${{ runner.temp }}/review.json
+          SLACK_BOT_TOKEN: ${{ secrets.REVIEW_GATE_SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL: ${{ vars.REVIEW_GATE_SLACK_CHANNEL }}
+          GITHUB_SLACK_MAP: ${{ vars.REVIEW_GATE_GITHUB_SLACK_MAP }}
+          NOTIFY_AUTHORS: ${{ vars.REVIEW_GATE_NOTIFY_AUTHORS }}
+        run: python3 .github/review-gate/review_gate.py post

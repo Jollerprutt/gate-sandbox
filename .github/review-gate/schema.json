@@ -1,0 +1,178 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "stage",
+    "verdict",
+    "closing",
+    "summary_sentence",
+    "comments",
+    "outside_diff",
+    "earlier_points",
+    "guessed_conventions",
+    "could_not_check",
+    "run_notes",
+    "working_map",
+    "reply"
+  ],
+  "properties": {
+    "stage": {
+      "type": "integer",
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "verdict": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "READY",
+        "DECIDE",
+        "REWORK",
+        "SPLIT",
+        "BLOCKED",
+        null
+      ]
+    },
+    "closing": {
+      "type": "string"
+    },
+    "summary_sentence": {
+      "type": "string"
+    },
+    "comments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "line",
+          "severity",
+          "body",
+          "suggestion"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "must",
+              "should",
+              "question"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "suggestion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "outside_diff": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "line",
+          "severity",
+          "body"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "must",
+              "should",
+              "question"
+            ]
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "earlier_points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "path",
+          "line",
+          "what"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "resolved",
+              "answered",
+              "open",
+              "declined"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "what": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "guessed_conventions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "could_not_check": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "run_notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "working_map": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reply": {
+      "type": "string"
+    }
+  }
+}

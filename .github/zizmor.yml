@@ -1,0 +1,7 @@
+# Both workflows install their tools at a pinned version without a lockfile: Claude Code for the reviewer
+# (its version is set in the private repository) and the linters in the tests workflow.
+rules:
+  adhoc-packages:
+    ignore:
+      - review-gate.yml
+      - tests.yml

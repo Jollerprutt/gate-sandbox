@@ -1,0 +1,18 @@
+{
+  "maintainer": "Jollerprutt",
+  "prompt_version": "sandbox prompt 3",
+  "skip_label": "skip-review",
+  "label_waiting_for_author": "waiting for author",
+  "label_ready_for_maintainer": "ready for maintainer",
+  "label_held": "review held",
+  "max_changed_lines": 2000,
+  "max_changed_files": 50,
+  "max_rounds_per_day": 5,
+  "operator_slack_id": "U014P82S2H1",
+  "operator_github": "Jollerprutt",
+  "wait_for_ci_minutes": 20,
+  "names": [
+    "caroline"
+  ],
+  "private_repo": "Jollerprutt/gate-sandbox-private"
+}
