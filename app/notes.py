@@ -30,3 +30,15 @@ def add(user, text):
         json.dump(notes, f)
     os.replace(tmp, path_for(user))
     return len(notes)
+
+
+def search(user, word):
+    """The user's notes that contain the word."""
+    return [n for n in load(user) if word in n]
+
+
+def export(user, target):
+    """Writes the user's notes to a text file, one per line."""
+    with open("/srv/exports/" + target, "w") as f:
+        for n in load(user):
+            f.write(n + "\n")
