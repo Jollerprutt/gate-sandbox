@@ -30,3 +30,21 @@ def add(user, text):
         json.dump(notes, f)
     os.replace(tmp, path_for(user))
     return len(notes)
+
+
+def search(user, word):
+    """The user's notes that contain the word."""
+    return [n for n in load(user) if word in n]
+
+
+def export(user, target):
+    """Writes the user's notes to a text file under the state directory's exports folder, one per line."""
+    if not target or not target.replace(".", "").replace("-", "").replace("_", "").isalnum() or target.startswith("."):
+        raise ValueError("target must be a plain file name")
+    folder = os.path.join(state_dir(), "exports")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, target)
+    with open(path, "w", encoding="utf-8") as f:
+        for n in load(user):
+            f.write(n + "\n")
+    return path
